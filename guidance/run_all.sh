@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Full overnight sweep, in two phases:
+# Full overnight sweep, in two phases.
 #   Phase 1: each method on its own, with per-step logs
 #            4 rewards x {none, tweedie (baseline), tweedie_nounet (naive), tweedie_scaled (proposed), lidar} x 3 betas
 #   Phase 2: hybrid = LiDAR for the first half of the steps, scaled Tweedie gradient afterwards (switch 0.5)
 # A failing run (e.g. ImageReward not installed) is logged and skipped; the rest continues.
 # A run is skipped only if it already finished WITH the per-step logs (older runs are redone).
-
-set -o pipefail
+#   nohup bash run_all.sh > log_all.txt 2>&1 &
+# Then:  python eval.py && python make_figures.py
+# To retry the hybrid with another switch point after looking at figures/steps_*.png:
+#   bash run_hybrid.sh 0.3
 
 METHODS="tweedie tweedie_nounet tweedie_scaled lidar"
 declare -A BETAS=(
@@ -45,22 +47,4 @@ for R in lum mask sym ir; do
     run --method hybrid --reward "$R" --beta "$B" --switch 0.5 --hybrid_grad tweedie_scaled
   done
 done
-
-echo "=== ALL RUNS COMPLETED $(date +%H:%M:%S) ==="
-
-echo "=== Evaluating Metrics (eval.py) ==="
-python eval.py --out outputs || echo "eval.py finished with warnings"
-
-echo "=== Generating Diagnostic Figures & Summary Tables (make_figures.py) ==="
-python make_figures.py --out outputs --fig figures || echo "make_figures.py finished with warnings"
-
-echo "=== Uploading All Results and Figures to GitHub ==="
-if [ -n "$GITHUB_TOKEN" ]; then
-    python upload_results.py || echo "Upload failed, but outputs remain in volume"
-else
-    echo "GITHUB_TOKEN not set, outputs saved to local volume"
-fi
-
-echo "=================================================="
-echo "ALL EXPERIMENTS, FIGURES & UPLOADS FINISHED!"
-echo "=================================================="
+echo "=== ALL DONE $(date +%H:%M:%S) ==="

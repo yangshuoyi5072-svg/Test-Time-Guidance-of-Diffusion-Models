@@ -13,7 +13,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy all guidance code into the workspace root
 COPY guidance/ /workspace/
-RUN chmod +x /workspace/run_all.sh /workspace/run_hybrid.sh
+RUN chmod +x /workspace/run_all.sh /workspace/run_hybrid.sh /workspace/run_baselines.sh
 
-# Default run command: executes all 4 experiments sequentially
-CMD ["bash", "run_all.sh"]
+# Default run command: executes baseline sweep across all 4 rewards
+CMD ["bash", "run_baselines.sh"]
