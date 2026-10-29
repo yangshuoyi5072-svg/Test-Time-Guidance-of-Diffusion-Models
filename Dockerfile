@@ -13,7 +13,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy all guidance code into the workspace root
 COPY guidance/ /workspace/
-RUN chmod +x /workspace/run_all.sh
+RUN chmod +x /workspace/run_all.sh /workspace/run_hybrid.sh
 
 # Default run command: executes all 4 experiments sequentially
 CMD ["bash", "run_all.sh"]

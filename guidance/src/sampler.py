@@ -51,6 +51,9 @@ def ddim_sample(
         if guidance is not None and guidance.active(i, n):
             eps, g = guidance(x, t, a_t, s_t, i)
             eps = eps - s_t * g  # eps_tilde = -sigma_t * (s_theta + g)
+            if getattr(guidance, "log", None):
+                # how far this step's guidance actually moves the clean guess: x0_hat += sigma_t^2 / alpha_t * g
+                guidance.log[-1]["dx0_norm"] = (s_t**2 / a_t) * g.flatten(1).norm(dim=1).mean().item()
         else:
             with torch.no_grad():
                 eps = eps_fn(x, t)

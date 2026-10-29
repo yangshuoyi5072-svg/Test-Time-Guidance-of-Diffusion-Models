@@ -37,6 +37,8 @@ def main():
     # Switch to results branch
     run_cmd("git checkout -B results")
     run_cmd("git add -f outputs/")
+    if os.path.exists("figures"):
+        run_cmd("git add -f figures/")
     
     commit_res = run_cmd("git commit -m 'Add experiment outputs from GPU run'")
     print("\n--- Pushing to GitHub (branch: results) ---")

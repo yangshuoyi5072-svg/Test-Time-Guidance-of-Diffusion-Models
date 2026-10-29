@@ -10,7 +10,7 @@ so guided sampling must land on the shifted mean. This checks every sign in the 
 """
 import torch
 
-from src.guidance import TweedieGrad, lidar_grad, lidar_log_h
+from src.guidance import LiDAR, Hybrid, TweedieGrad, TweedieGradScaled, lidar_grad, lidar_log_h
 from src.sampler import ddim_sample
 
 torch.manual_seed(0)
@@ -69,6 +69,39 @@ def test_tweedie_guidance(through_unet, eta):
               f"(biased by design: Jacobian approximated by I/alpha_t)")
 
 
+def test_scaled(eta):
+    """Proposed method: no UNet backprop, Gaussian-prior Jacobian. Exact on Gaussian data (v = tau^2)."""
+    c, beta = torch.tensor([1.0, 0.0, -1.0, 0.5]), 2.0
+    reward = lambda y: (y * c).sum(1)
+    guid = TweedieGradScaled(eps_fn, lambda x: x, reward, beta, v=tau**2)
+    x0 = ddim_sample(eps_fn, exact_x_T(N), timesteps, acp, eta=eta, guidance=guid,
+                     generator=torch.Generator().manual_seed(3))
+    target = mu + beta * tau**2 * c
+    m = x0.mean(0)
+    check(f"tweedie_scaled eta={eta}", (m - target).abs().max() < 0.03,
+          f"mean={m.numpy().round(3)} (want {target.numpy()})")
+
+
+def test_hybrid_and_logging():
+    """Hybrid = LiDAR for the first half, scaled Tweedie after; LiDAR also logs the shadow Tweedie gradient."""
+    c, beta = torch.tensor([1.0, 0.0, -1.0, 0.5]), 2.0
+    reward = lambda y: (y * c).sum(1)
+    X = mu + tau * torch.randn(512, d)  # lookahead samples from p
+    early = LiDAR(eps_fn, beta, X, reward(X), decode=lambda x: x, reward=reward, shadow=True)
+    late = TweedieGradScaled(eps_fn, lambda x: x, reward, beta, v=tau**2)
+    guid = Hybrid(early, late, switch=0.5)
+    x0 = ddim_sample(eps_fn, exact_x_T(2000), timesteps, acp, eta=0.0, guidance=guid)
+    phases = [e["phase"] for e in guid.log]
+    keys_ok = all(k in guid.log[0] for k in ("ess", "cos_tweedie", "r_x0hat", "dx0_norm"))
+    target = mu + beta * tau**2 * c
+    m = x0.mean(0)
+    ok = phases.count("lidar") == 25 and phases.count("grad") == 25 and keys_ok and (m - target).abs().max() < 0.1
+    check("hybrid (LiDAR -> scaled Tweedie) + per-step logs", ok,
+          f"mean={m.numpy().round(3)} (want {target.numpy()}), phases lidar/grad = "
+          f"{phases.count('lidar')}/{phases.count('grad')}, early cos={guid.log[0]['cos_tweedie']:.2f}, "
+          f"ess step0={guid.log[0]['ess']:.0f} step24={guid.log[24]['ess']:.1f}")
+
+
 def test_lidar_grad():
     X, R = torch.randn(16, d), torch.randn(16)
     xf = torch.randn(3, d, requires_grad=True)
@@ -85,5 +118,8 @@ if __name__ == "__main__":
     test_tweedie_guidance(True, 0.0)
     test_tweedie_guidance(True, 1.0)
     test_tweedie_guidance(False, 0.0)
+    test_scaled(0.0)
+    test_scaled(1.0)
     test_lidar_grad()
+    test_hybrid_and_logging()
     print("all checks passed")

@@ -24,6 +24,14 @@ def to_pil(y):  # (3,H,W) in [0,1]
     return Image.fromarray((y.permute(1, 2, 0).clamp(0, 1).cpu().numpy() * 255).round().astype("uint8"))
 
 
+def shadow_time(guidance):
+    """Seconds spent on diagnostics-only shadow gradients (excluded from the reported time)."""
+    if guidance is None:
+        return 0.0
+    parts = [guidance] + [getattr(guidance, k) for k in ("early", "late") if hasattr(guidance, k)]
+    return sum(getattr(p, "shadow_time", 0.0) for p in parts)
+
+
 def slug(s):
     return re.sub(r"[^a-z0-9]+", "_", s.lower()).strip("_")
 
@@ -45,7 +53,7 @@ def make_lookahead(sd, eps_fn, reward, n, steps, seed_offset=10_000):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--method", default="none", choices=["none", "tweedie", "tweedie_nounet", "lidar"])
+    p.add_argument("--method", default="none", choices=["none", "tweedie", "tweedie_nounet", "tweedie_scaled", "lidar", "hybrid"])
     p.add_argument("--reward", default="lum", choices=["lum", "sym", "mask", "ir"])
     p.add_argument("--beta", type=float, default=0.0)
     p.add_argument("--eta", type=float, default=0.0)
@@ -58,6 +66,11 @@ def main():
     p.add_argument("--guide_end", type=float, default=1.0)
     p.add_argument("--lidar_n", type=int, default=32)
     p.add_argument("--lidar_steps", type=int, default=10)
+    p.add_argument("--switch", type=float, default=0.5, help="hybrid: fraction of steps guided by LiDAR")
+    p.add_argument("--hybrid_grad", default="tweedie_scaled", choices=["tweedie", "tweedie_scaled", "tweedie_nounet"],
+                   help="hybrid: gradient method used after the switch")
+    p.add_argument("--no_shadow", action="store_true",
+                   help="LiDAR/hybrid: do not log the Tweedie gradient alongside (diagnostics only)")
     p.add_argument("--save_traj", action="store_true", help="save decoded x0_hat every 5 steps")
     p.add_argument("--out", default="outputs")
     p.add_argument("--tag", default="")
@@ -68,7 +81,10 @@ def main():
     reward = get_reward(a.reward, device, a.lum_target)
     prompts = [l.strip() for l in open(a.prompts) if l.strip()]
 
-    run_name = f"{a.method}_{a.reward}_b{a.beta:g}_eta{a.eta:g}" + (f"_{a.tag}" if a.tag else "")
+    run_name = f"{a.method}_{a.reward}_b{a.beta:g}_eta{a.eta:g}"
+    if a.method == "hybrid":
+        run_name += f"_sw{a.switch:g}_{a.hybrid_grad}"
+    run_name += f"_{a.tag}" if a.tag else ""
     out_dir = os.path.join(a.out, run_name)
     os.makedirs(out_dir, exist_ok=True)
     json.dump(vars(a), open(os.path.join(out_dir, "config.json"), "w"), indent=2)
@@ -80,7 +96,7 @@ def main():
         reward.set_prompt(prompt)
 
         lookahead, t_look, nfe_look = None, 0.0, 0
-        if a.method == "lidar":
+        if a.method in ("lidar", "hybrid"):
             sd.nfe = 0
             t0 = time.time()
             lookahead = make_lookahead(sd, eps_fn, reward, a.lidar_n, a.lidar_steps)
@@ -88,13 +104,23 @@ def main():
 
         for seed in a.seeds:
             guidance = build_guidance(a.method, sd, eps_fn, reward, a.beta,
-                                      (a.guide_start, a.guide_end), lookahead)
-            traj = []
+                                      (a.guide_start, a.guide_end), lookahead,
+                                      switch=a.switch, hybrid_grad=a.hybrid_grad, shadow=not a.no_shadow)
+            traj, r_traj, diag = [], [], {"time": 0.0}
 
             def cb(i, t, x_t, x0_hat):
-                if a.save_traj and (i % 5 == 0 or i == a.steps - 1):
+                # monitoring only (excluded from time_s): reward of the clean guess every 5 steps,
+                # for every method including "none", so all trajectories can be compared step by step
+                if i % 5 == 0 or i == a.steps - 1:
+                    torch.cuda.synchronize()
+                    t_cb = time.time()
                     with torch.no_grad():
-                        traj.append(sd.decode(x0_hat)[0])
+                        y_hat = sd.decode(x0_hat)
+                        r_traj.append({"i": i, "t": t, "r": reward(y_hat).mean().item()})
+                    if a.save_traj:
+                        traj.append(y_hat[0])
+                    torch.cuda.synchronize()
+                    diag["time"] += time.time() - t_cb
 
             x_T, gen = sd.init_noise(seed)
             sd.nfe = 0
@@ -103,7 +129,7 @@ def main():
             x0 = ddim_sample(eps_fn, x_T, sd.timesteps, sd.alphas_cumprod, eta=a.eta,
                              guidance=guidance, generator=gen, callback=cb)
             torch.cuda.synchronize()
-            dt = time.time() - t0
+            dt = time.time() - t0 - diag["time"] - shadow_time(guidance)
 
             with torch.no_grad():
                 y = sd.decode(x0)
@@ -116,7 +142,7 @@ def main():
                     os.path.join(out_dir, name + "_traj.png"))
             rec = {"prompt": prompt, "seed": seed, "file": name + ".png", "reward": r,
                    "time_s": dt + t_look / len(a.seeds), "nfe": sd.nfe + nfe_look / len(a.seeds),
-                   "guidance_log": guidance.log if guidance is not None else []}
+                   "r_traj": r_traj, "guidance_log": guidance.log if guidance is not None else []}
             rec_f.write(json.dumps(rec) + "\n")
             rec_f.flush()
             print(f"[{run_name}] {prompt!r} seed={seed} R={r:.4f} time={dt:.1f}s")

@@ -1,7 +1,10 @@
 outputs/
+figures/
 __pycache__/
 *.pyc
 *.pth
 .DS_Store
 *.egg-info/
 .cache/
+guidance2/
+*.zip

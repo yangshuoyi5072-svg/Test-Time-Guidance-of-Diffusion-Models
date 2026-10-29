@@ -19,7 +19,12 @@ The model (`stable-diffusion-v1-5/stable-diffusion-v1-5`) is downloaded from Hug
 | Unguided baseline (+ x̄0 trajectory strips) | `python run.py --method none --reward lum --save_traj` |
 | Tweedie gradient, backprop through UNet | `python run.py --method tweedie --reward lum --beta 200 --save_traj` |
 | Tweedie gradient, UNet Jacobian ignored | `python run.py --method tweedie_nounet --reward lum --beta 20` |
+| **Proposed: scaled Tweedie gradient** (no UNet backprop) | `python run.py --method tweedie_scaled --reward lum --beta 200` |
 | LiDAR (Kim et al., 2026) | `python run.py --method lidar --reward lum --beta 200 --lidar_n 32` |
+| **Hybrid**: LiDAR for the first half, scaled Tweedie gradient after | `python run.py --method hybrid --reward lum --beta 200 --switch 0.5` |
+| **Full sweep**: phase 1 = each method alone (4 rewards × 4 methods × 3 β + unguided), phase 2 = hybrid | `nohup bash run_all.sh > log_all.txt 2>&1 &` |
+| Hybrid again with another switch point | `bash run_hybrid.sh 0.3` |
+| All tables and figures for the report | `python make_figures.py --out outputs --fig figures` |
 | Guidance only in late steps | add `--guide_start 0.5` |
 | Stochastic sampler | add `--eta 1.0` |
 | Held-out metrics + summary table | `python eval.py --out outputs` |
@@ -43,6 +48,36 @@ run.py           generation for one setting
 eval.py          held-out metrics and summary table
 tests/           toy-Gaussian checks with exact answers
 ```
+
+## Proposed method: scaled Tweedie gradient
+
+Gradient guidance needs ∂x̄0/∂x_t. The exact value requires backprop through the UNet (`tweedie`);
+the naive shortcut uses I/α_t (`tweedie_nounet`), which overestimates it by orders of magnitude at
+high noise (on the toy Gaussian: guided mean 14.2 instead of 1.5). `tweedie_scaled` uses
+κ_t = α_t v / (α_t² v + σ_t²) instead: the exact Jacobian for Gaussian data with variance v
+(second-order Tweedie). It tends to 1/α_t at low noise and to α_t v at high noise, costs the same as
+the naive version (backprop through the VAE and R only), and is exact on the toy problem
+(`python -m tests.test_math`).
+
+## Hybrid: LiDAR early, gradient late
+
+The two families fail at opposite ends of the chain: early on, x̄0 is a blurry average and the Tweedie
+gradient is unreliable, while LiDAR averages over many lookahead samples; late on, LiDAR's softmax
+collapses onto one lookahead sample (gradient 0 or sudden jumps), while x̄0 is sharp and ∇R is accurate.
+`--method hybrid` uses LiDAR for the first `--switch` fraction of the steps and `--hybrid_grad`
+(default `tweedie_scaled`) afterwards.
+
+## Per-step logs (for the step-by-step analysis)
+
+Every run stores, for each image, in `results.jsonl`:
+- `r_traj`: reward of the decoded clean guess x̄0 every 5 steps, for every method including `none`;
+- `guidance_log`: per step `g_norm`, `dx0_norm` (= σ_t²/α_t · |g|, how far guidance moves x̄0),
+  `r_x0hat`; for LiDAR also `ess` (effective number of lookahead samples) and, unless `--no_shadow`,
+  `cos_tweedie` / `g_tweedie_norm`: the scaled Tweedie gradient computed at the same x_t but **not used**,
+  to compare the two directions on the same trajectory; for the hybrid, `phase` (`lidar` / `grad`).
+
+The time spent on this monitoring (decoding x̄0, shadow gradients) is excluded from `time_s`.
+`make_figures.py` turns these logs into `figures/steps_<reward>.png`.
 
 ## Adding a method
 
