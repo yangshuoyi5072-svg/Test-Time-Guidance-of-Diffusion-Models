@@ -2,10 +2,8 @@
 
 Framework for the Davis assessment: steer SD 1.5 (DDIM, 50 steps, CFG 7.5) toward high-reward samples using $\nabla R$, and compare with LiDAR.
 
-## Reports & Documentation
+## Documentation & Results
 
-- **Full Report (English)**: [REPORT.md](REPORT.md)
-- **完整研究报告 (中文版)**: [REPORT_zh.md](REPORT_zh.md)
 - **Figures & Visualizations**: [figures/](figures/)
 - **Raw Experiment Runs**: available on the [`results`](https://github.com/yangshuoyi5072-svg/Test-Time-Guidance-of-Diffusion-Models/tree/results) branch under `outputs/`.
 
@@ -53,8 +51,6 @@ Rewards (`--reward`):
 ## Layout
 
 ```
-REPORT.md                Main report (English)
-REPORT_zh.md             Main report (Chinese)
 figures/                 All figures, image grids, and tables
 guidance/
   src/sampler.py         DDIM/DDPM loop; guidance enters as eps_tilde = eps - sigma_t * g

@@ -14,8 +14,7 @@ The model (`stable-diffusion-v1-5/stable-diffusion-v1-5`) is downloaded from Hug
 
 ## Commands
 
-The report is `../REPORT.md` (Chinese version: `../REPORT_zh.md`) at the repository root; its figures are in `../figures/`
-(regenerate them from here with `--fig ../figures`).
+Figures and summary tables are in `../figures/` (regenerate them from here with `--fig ../figures`).
 Run outputs (images, per-step logs, metrics) are in `outputs/` on the `results` branch; copy that folder
 here as `guidance/outputs/` to re-run `eval.py`, `make_figures.py` or `analysis_error_cases.py`.
 
