@@ -1,5 +1,4 @@
 outputs/
-figures/
 __pycache__/
 *.pyc
 *.pth
