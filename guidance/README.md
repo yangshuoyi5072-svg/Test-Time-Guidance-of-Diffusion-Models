@@ -59,6 +59,18 @@ high noise (on the toy Gaussian: guided mean 14.2 instead of 1.5). `tweedie_scal
 the naive version (backprop through the VAE and R only), and is exact on the toy problem
 (`python -m tests.test_math`).
 
+## Proposed (v4): Tweedie gradient + trust region (`tweedie_tr`)
+
+Per-step logs of the baseline show that the push of Tweedie gradient guidance on x̄0 is about
+β·σ_t²·|∇R|: for every β, ≥ 77 % of the total push happens in the first 10 of 50 steps, and the
+first step alone moves x̄0 further than the whole latent norm (≈128), exactly where the Tweedie
+point estimate / first-order approximation is least valid (the LiDAR paper's critique; the
+Jensen gap of DSG, Yang et al. 2024). `tweedie_tr` keeps the exact gradient but rescales each
+step so that |Δx̄0| ≤ ρ·√d·r_t, with r_t the posterior std under a unit-variance prior
+(r_t = σ_t for SD's schedule): the clean guess may move at most a fraction ρ of the radius of the
+region the posterior considers plausible. `tweedie_ts` (β_t = β·ᾱ_t, TFG-style increasing schedule)
+is the heuristic ablation. Run everything with `nohup bash run_v4.sh > log_v4.txt 2>&1 &`.
+
 ## Hybrid: LiDAR early, gradient late
 
 The two families fail at opposite ends of the chain: early on, x̄0 is a blurry average and the Tweedie

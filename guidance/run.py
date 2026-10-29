@@ -53,7 +53,8 @@ def make_lookahead(sd, eps_fn, reward, n, steps, seed_offset=10_000):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--method", default="none", choices=["none", "tweedie", "tweedie_nounet", "tweedie_scaled", "lidar", "hybrid"])
+    p.add_argument("--method", default="none", choices=["none", "tweedie", "tweedie_nounet", "tweedie_scaled",
+                                                         "tweedie_tr", "tweedie_ts", "lidar", "hybrid"])
     p.add_argument("--reward", default="lum", choices=["lum", "sym", "mask", "ir"])
     p.add_argument("--beta", type=float, default=0.0)
     p.add_argument("--eta", type=float, default=0.0)
@@ -66,6 +67,8 @@ def main():
     p.add_argument("--guide_end", type=float, default=1.0)
     p.add_argument("--lidar_n", type=int, default=32)
     p.add_argument("--lidar_steps", type=int, default=10)
+    p.add_argument("--rho", type=float, default=0.2,
+                   help="tweedie_tr: trust-region radius as a fraction of sqrt(d) * posterior std")
     p.add_argument("--switch", type=float, default=0.5, help="hybrid: fraction of steps guided by LiDAR")
     p.add_argument("--hybrid_grad", default="tweedie_scaled", choices=["tweedie", "tweedie_scaled", "tweedie_nounet"],
                    help="hybrid: gradient method used after the switch")
@@ -84,6 +87,8 @@ def main():
     run_name = f"{a.method}_{a.reward}_b{a.beta:g}_eta{a.eta:g}"
     if a.method == "hybrid":
         run_name += f"_sw{a.switch:g}_{a.hybrid_grad}"
+    if a.method == "tweedie_tr":
+        run_name += f"_rho{a.rho:g}"
     run_name += f"_{a.tag}" if a.tag else ""
     out_dir = os.path.join(a.out, run_name)
     os.makedirs(out_dir, exist_ok=True)
@@ -105,7 +110,8 @@ def main():
         for seed in a.seeds:
             guidance = build_guidance(a.method, sd, eps_fn, reward, a.beta,
                                       (a.guide_start, a.guide_end), lookahead,
-                                      switch=a.switch, hybrid_grad=a.hybrid_grad, shadow=not a.no_shadow)
+                                      switch=a.switch, hybrid_grad=a.hybrid_grad, shadow=not a.no_shadow,
+                                      rho=a.rho)
             traj, r_traj, diag = [], [], {"time": 0.0}
 
             def cb(i, t, x_t, x0_hat):

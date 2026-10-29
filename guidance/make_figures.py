@@ -17,12 +17,14 @@ from collections import defaultdict
 
 import numpy as np
 
-ORDER = ["none", "tweedie", "tweedie_nounet", "tweedie_scaled", "lidar", "hybrid"]
+ORDER = ["none", "tweedie", "tweedie_ts", "tweedie_tr", "tweedie_nounet", "tweedie_scaled", "lidar", "hybrid"]
 LABEL = {"none": "No guidance", "tweedie": "Tweedie grad (UNet backprop)",
          "tweedie_nounet": "Tweedie grad (naive I/alpha)", "tweedie_scaled": "Ours: scaled Tweedie grad",
-         "lidar": "LiDAR", "hybrid": "Ours: LiDAR -> grad (hybrid)"}
+         "lidar": "LiDAR", "hybrid": "LiDAR -> grad (hybrid)",
+         "tweedie_tr": "Ours: Tweedie grad + trust region", "tweedie_ts": "Tweedie grad, time schedule"}
 COLOR = {"none": "black", "tweedie": "tab:blue", "tweedie_nounet": "tab:gray",
-         "tweedie_scaled": "tab:red", "lidar": "tab:green", "hybrid": "tab:purple"}
+         "tweedie_scaled": "tab:pink", "lidar": "tab:green", "hybrid": "tab:purple",
+         "tweedie_tr": "tab:red", "tweedie_ts": "tab:orange"}
 
 
 def load_runs(out):
@@ -40,7 +42,9 @@ def load_runs(out):
                 r.update({k: v for k, v in met.get(r["file"], {}).items() if k in ("clip", "hpsv2")})
         runs.append({"dir": d, "method": cfg["method"], "reward": cfg["reward"],
                      "beta": cfg["beta"], "eta": cfg.get("eta", 0), "recs": recs,
-                     "switch": cfg.get("switch"), "hybrid_grad": cfg.get("hybrid_grad")})
+                     "switch": (cfg.get("switch") if cfg["method"] == "hybrid"
+                                else cfg.get("rho") if cfg["method"] == "tweedie_tr" else None),
+                     "hybrid_grad": cfg.get("hybrid_grad")})
     return runs
 
 
@@ -82,6 +86,8 @@ def main():
             name = LABEL.get(r["method"], r["method"])
             if r["method"] == "hybrid":
                 name += f" (switch {r['switch']:g}, {r['hybrid_grad']})"
+            if r["method"] == "tweedie_tr":
+                name += f" (ρ={r['switch']:g})"
             lines.append(f"| {name} | {r['beta']:g} | {st['reward'][2]} | "
                          f"{fmt(*st['reward'][:2])} | {fmt(*st['clip'][:2])} | {fmt(*st['hpsv2'][:2])} | "
                          f"{st['time_s'][0]:.1f} | {st['nfe'][0]:.0f} |")
@@ -103,7 +109,7 @@ def main():
                 y = [stat(r["recs"], k)[0] for r in pts]
                 if all(np.isnan(y)):
                     continue
-                lab = LABEL[m] + (f" (switch {sw:g})" if m == "hybrid" else "")
+                lab = LABEL[m] + (f" (switch {sw:g})" if m == "hybrid" else f" (ρ={sw:g})" if m == "tweedie_tr" else "")
                 ax.plot(x, y, "o-" if m != "none" else "*", color=COLOR[m], label=lab, ms=9,
                         alpha=1.0 if m != "hybrid" or sw == 0.5 else 0.6)
                 if m != "none":
@@ -162,11 +168,19 @@ def mean_curve(recs, getter):
 def step_plots(rs, reward, figdir, plt):
     """4 panels vs sampling step: reward of x0_hat, how far guidance moves x0_hat, LiDAR effective
     sample size, agreement (cosine) between LiDAR's direction and the Tweedie gradient."""
+    # compare all methods at the SAME beta when possible (middle of the betas shared by all guided methods)
+    guided = [m for m in ORDER if m != "none" and any(r["method"] == m for r in rs)]
+    shared = set.intersection(*[{r["beta"] for r in rs if r["method"] == m} for m in guided]) if guided else set()
+    shared = sorted(shared)
     chosen = {}
     for m in ORDER:
-        pts = sorted([r for r in rs if r["method"] == m], key=lambda r: r["beta"])
-        if pts:
-            chosen[m] = pts[len(pts) // 2]  # middle beta
+        pts = sorted([r for r in rs if r["method"] == m], key=lambda r: (r["beta"], r["switch"] or 0))
+        if not pts:
+            continue
+        if m != "none" and shared:
+            b = shared[len(shared) // 2]
+            pts = [r for r in pts if r["beta"] == b]
+        chosen[m] = pts[len(pts) // 2]
     fig, ax = plt.subplots(2, 2, figsize=(11, 7))
     for m, r in chosen.items():
         lab = f"{LABEL[m]} β={r['beta']:g}" if m != "none" else LABEL[m]

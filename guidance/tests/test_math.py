@@ -10,7 +10,8 @@ so guided sampling must land on the shifted mean. This checks every sign in the 
 """
 import torch
 
-from src.guidance import LiDAR, Hybrid, TweedieGrad, TweedieGradScaled, lidar_grad, lidar_log_h
+from src.guidance import (LiDAR, Hybrid, TweedieGrad, TweedieGradScaled, TweedieTimeSchedule,
+                          TweedieTrustRegion, lidar_grad, lidar_log_h)
 from src.sampler import ddim_sample
 
 torch.manual_seed(0)
@@ -102,6 +103,34 @@ def test_hybrid_and_logging():
           f"ess step0={guid.log[0]['ess']:.0f} step24={guid.log[24]['ess']:.1f}")
 
 
+def test_trust_region():
+    """Trust region: with a huge radius it equals plain Tweedie guidance (exact on the toy);
+    with a small radius every step's push on x0_hat is <= rho * sqrt(d) * r_t."""
+    c = torch.tensor([1.0, 0.0, -1.0, 0.5])
+    reward = lambda y: (y * c).sum(1)
+    target = mu + 2.0 * tau**2 * c
+    big = TweedieTrustRegion(eps_fn, lambda x: x, reward, 2.0, rho=1e9, v=tau**2)
+    m = ddim_sample(eps_fn, exact_x_T(N), timesteps, acp, guidance=big).mean(0)
+    check("trust region, huge radius == Tweedie", (m - target).abs().max() < 0.03,
+          f"mean={m.numpy().round(3)} (want {target.numpy()})")
+    small = TweedieTrustRegion(eps_fn, lambda x: x, reward, 200.0, rho=0.2, v=tau**2)
+    x0 = ddim_sample(eps_fn, exact_x_T(2000), timesteps, acp, guidance=small)
+    within = all(e["dx0_norm"] <= e["cap"] * (1 + 1e-4) for e in small.log)
+    n_clipped = sum(e["clip_scale"] < 1 for e in small.log)
+    check("trust region, small radius caps every step", within and n_clipped > 0 and torch.isfinite(x0).all(),
+          f"{n_clipped}/50 steps clipped, first-step push {small.log[0]['push_raw']:.1f} -> {small.log[0]['dx0_norm']:.2f}")
+
+
+def test_time_schedule():
+    c = torch.tensor([1.0, 0.0, -1.0, 0.5])
+    reward = lambda y: (y * c).sum(1)
+    ts = TweedieTimeSchedule(eps_fn, lambda x: x, reward, 2.0, through_unet=True)
+    x0 = ddim_sample(eps_fn, exact_x_T(2000), timesteps, acp, guidance=ts)
+    w = [e["w_t"] for e in ts.log]
+    ok = all(b >= a for a, b in zip(w, w[1:])) and w[0] < 0.01 and w[-1] > 0.99 and torch.isfinite(x0).all()
+    check("time schedule w_t = alphabar_t increases 0 -> 1", ok, f"w first={w[0]:.4f}, last={w[-1]:.4f}")
+
+
 def test_lidar_grad():
     X, R = torch.randn(16, d), torch.randn(16)
     xf = torch.randn(3, d, requires_grad=True)
@@ -122,4 +151,6 @@ if __name__ == "__main__":
     test_scaled(1.0)
     test_lidar_grad()
     test_hybrid_and_logging()
+    test_trust_region()
+    test_time_schedule()
     print("all checks passed")

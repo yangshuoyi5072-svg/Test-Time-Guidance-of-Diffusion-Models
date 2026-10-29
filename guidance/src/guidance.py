@@ -95,6 +95,55 @@ class TweedieGradScaled(Guidance):
         return eps, g
 
 
+class TweedieTrustRegion(TweedieGrad):
+    """Exact Tweedie gradient guidance (backprop through UNet, VAE and R), with a trust region on
+    the step it induces on the clean guess.
+
+    Diagnosis (per-step logs): the push on x0_hat is about beta * sigma_t^2 * |grad R|, so >= 77%
+    of the total push happens in the first 10 of 50 steps for every beta, and the first step
+    alone moves x0_hat further than the whole latent norm (~128). There, the Tweedie point estimate
+    and the first-order (Taylor) approximation are least valid (LiDAR paper's critique; the
+    "Jensen gap" of DSG, Yang et al. ICML 2024).
+
+    Fix: x0_hat is the mean of p(x0 | x_t); under a unit-variance prior that posterior has std
+    r_t = sigma_t * sqrt(v / (alpha_t^2 v + sigma_t^2)) per dimension, i.e. it lives in a shell of
+    radius ~ sqrt(d) r_t. A step that moves x0_hat further than a fraction rho of that radius leaves
+    the region the model considers plausible, so the step is rescaled to
+        |delta x0_hat| <= rho * sqrt(d) * r_t.
+    Like DSG's spherical constraint (radius sqrt(n) sigma_t), but as a clip: small steps are untouched,
+    so beta keeps its meaning wherever the trust region is not active (mostly the late steps).
+    """
+
+    def __init__(self, eps_fn, decode, reward, beta, rho=0.2, v=1.0, step_range=(0.0, 1.0)):
+        super().__init__(eps_fn, decode, reward, beta, through_unet=True, step_range=step_range)
+        self.rho, self.v = rho, v
+
+    def __call__(self, x_t, t, a_t, s_t, i):
+        eps, g = super().__call__(x_t, t, a_t, s_t, i)
+        d = g[0].numel()
+        r_t = s_t * (self.v / (a_t**2 * self.v + s_t**2)) ** 0.5
+        cap = self.rho * d**0.5 * r_t
+        push = (s_t**2 / a_t) * g.flatten(1).norm(dim=1)  # how far the raw step would move x0_hat
+        scale = torch.clamp(cap / push.clamp_min(1e-12), max=1.0)
+        g = g * scale.view(-1, *([1] * (g.dim() - 1)))
+        self.log[-1].update({"push_raw": push.mean().item(), "dx0_norm": (push * scale).mean().item(),
+                             "cap": float(cap), "clip_scale": scale.mean().item()})
+        return eps, g
+
+
+class TweedieTimeSchedule(TweedieGrad):
+    """Ablation / heuristic baseline: exact Tweedie gradient with a time-increasing strength
+    beta_t = beta * alphabar_t (alphabar_t = alpha_t^2 goes from ~0.005 at the start to ~1 at the end),
+    following TFG's finding that increasing schedules work best. Moves the push from the first steps
+    to the middle of the chain, without any notion of a trust region."""
+
+    def __call__(self, x_t, t, a_t, s_t, i):
+        eps, g = super().__call__(x_t, t, a_t, s_t, i)
+        w = float(a_t**2)
+        self.log[-1]["w_t"] = w
+        return eps, a_t**2 * g
+
+
 class LiDAR(Guidance):
     """Lookahead-sample guidance (Kim et al., 2026), Eqs. (16)-(17).
     Never differentiates R. Needs lookahead latents X (n,4,64,64) and their rewards R (n,).
@@ -127,7 +176,11 @@ class LiDAR(Guidance):
             t0 = time.time()
             r, g_tw = scaled_tweedie_grad(x_t, eps, a_t, s_t, self.decode, self.reward, self.beta)
             g_tw = g_tw.flatten(1)
-            cos = torch.nn.functional.cosine_similarity(g, g_tw, dim=1, eps=1e-30)
+            # float64: LiDAR's g is often ~1e-14 or exactly 0, and float32 norms underflow (|cos| >> 1 before this fix)
+            g64, gt64 = g.double(), g_tw.double()
+            denom = g64.norm(dim=1) * gt64.norm(dim=1)
+            cos = torch.where(denom > 0, (g64 * gt64).sum(1) / denom.clamp_min(1e-300),
+                              torch.zeros_like(denom)).clamp(-1, 1)
             entry.update({"r_x0hat": r.mean().item(), "cos_tweedie": cos.mean().item(),
                           "g_tweedie_norm": g_tw.norm(dim=1).mean().item()})
             _sync()
@@ -187,13 +240,17 @@ def lidar_grad(xf, X, R, beta, a_t, s_t):
 
 
 def build_guidance(method, sd, eps_fn, reward, beta, step_range, lookahead=None,
-                   switch=0.5, hybrid_grad="tweedie_scaled", shadow=True):
+                   switch=0.5, hybrid_grad="tweedie_scaled", shadow=True, rho=0.2):
     if method == "none":
         return None
     if method == "tweedie":
         return TweedieGrad(eps_fn, sd.decode, reward, beta, through_unet=True, step_range=step_range)
     if method == "tweedie_nounet":
         return TweedieGrad(eps_fn, sd.decode, reward, beta, through_unet=False, step_range=step_range)
+    if method == "tweedie_tr":
+        return TweedieTrustRegion(eps_fn, sd.decode, reward, beta, rho=rho, step_range=step_range)
+    if method == "tweedie_ts":
+        return TweedieTimeSchedule(eps_fn, sd.decode, reward, beta, through_unet=True, step_range=step_range)
     if method == "tweedie_scaled":
         return TweedieGradScaled(eps_fn, sd.decode, reward, beta, step_range=step_range)
     if method == "lidar":
