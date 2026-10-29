@@ -14,7 +14,8 @@ The model (`stable-diffusion-v1-5/stable-diffusion-v1-5`) is downloaded from Hug
 
 ## Commands
 
-The report is `REPORT.md` (Chinese version: `REPORT_zh.md`); its figures are in `figures/`.
+The report is `../REPORT.md` (Chinese version: `../REPORT_zh.md`) at the repository root; its figures are in `../figures/`
+(regenerate them from here with `--fig ../figures`).
 Run outputs (images, per-step logs, metrics) are in `outputs/` on the `results` branch; copy that folder
 here as `guidance/outputs/` to re-run `eval.py`, `make_figures.py` or `analysis_error_cases.py`.
 
@@ -25,8 +26,8 @@ here as `guidance/outputs/` to re-run `eval.py`, `make_figures.py` or `analysis_
 | Proposed `tweedie_tr` (ρ = 0.2, β = 100–5000; ρ = 0.05 / 0.5 at β = 1000), ablation `tweedie_ts`, plain guidance at β = 100 / 300 (Section 6) | `nohup bash run_experiments.sh > log_experiments.txt 2>&1 &` |
 | One setting, e.g. the proposed method | `python run.py --method tweedie_tr --reward sym --beta 1000 --rho 0.2 --save_traj` |
 | CLIP score and HPSv2 for every run that lacks them | `python eval.py --out outputs` |
-| Tables `figures/table_*.md`, trade-off plots, image grids, step plots `figures/steps_*.png` | `python make_figures.py --out outputs --fig figures` |
-| Error-case statistics (Sections 4.2–4.5), `figures/per_image_stats.csv`, `figures/error_cases_traj.png` | `python analysis_error_cases.py --out outputs --fig figures` |
+| Tables `figures/table_*.md`, trade-off plots, image grids, step plots `figures/steps_*.png` | `python make_figures.py --out outputs --fig ../figures` |
+| Error-case statistics (Sections 4.2–4.5), `figures/per_image_stats.csv`, `figures/error_cases_traj.png` | `python analysis_error_cases.py --out outputs --fig ../figures` |
 | Check ImageReward before running it (not run for the report) | `python check_imagereward.py`, then `RUN_IR=1 bash run_experiments.sh` |
 
 Each run writes `outputs/<method>_<reward>_b<beta>_eta<eta>[_rho<rho>]/` with one PNG per (prompt, seed),

@@ -7,3 +7,6 @@ __pycache__/
 .cache/
 guidance2/
 *.zip
+.markdown-collab/
+*.patch
+CHANGES_FOR_CURSOR*.md
