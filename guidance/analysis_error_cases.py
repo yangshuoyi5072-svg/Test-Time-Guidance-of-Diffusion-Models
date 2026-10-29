@@ -17,13 +17,17 @@ import os
 import numpy as np
 from PIL import Image, ImageDraw
 
-CASES = [  # (run folder, image stem, label)
-    ("none_sym_b0_eta0", "a_photo_of_a_dog_s0", "no guidance (dog s0)"),
-    ("tweedie_sym_b1000_eta0", "a_photo_of_a_dog_s0", "tweedie sym beta=1000 (dog s0)"),
-    ("tweedie_sym_b1000_eta0", "a_photo_of_a_horse_s3", "tweedie sym beta=1000 (horse s3)"),
-    ("tweedie_lum_b1000_eta0", "a_photo_of_a_car_s2", "tweedie lum beta=1000 (car s2)"),
-    ("tweedie_lum_b5000_eta0", "a_photo_of_a_car_s2", "tweedie lum beta=5000 (car s2)"),
-    ("tweedie_mask_b5000_eta0", "a_photo_of_a_dog_s0", "tweedie mask beta=5000 (dog s0)"),
+CASES = [  # (run folder, image stem, label, kind): failures chosen to show each reward's failure mode,
+           # each followed by the trust region on the same noise and beta (not selected)
+    ("none_sym_b0_eta0", "a_photo_of_a_dog_s0", "unguided (dog s0)", "ref"),
+    ("tweedie_sym_b1000_eta0", "a_photo_of_a_dog_s0", "FAILURE  plain guidance, symmetry beta=1000 (dog s0)", "fail"),
+    ("tweedie_tr_sym_b1000_eta0_rho0.2", "a_photo_of_a_dog_s0", "SUCCESS  trust region, symmetry beta=1000 (same noise)", "ok"),
+    ("tweedie_lum_b5000_eta0", "a_photo_of_a_car_s2", "FAILURE  plain guidance, luminance beta=5000 (car s2)", "fail"),
+    ("tweedie_tr_lum_b5000_eta0_rho0.2", "a_photo_of_a_car_s2", "SUCCESS  trust region, luminance beta=5000 (same noise)", "ok"),
+    ("tweedie_mask_b5000_eta0", "a_photo_of_a_dog_s0", "FAILURE  plain guidance, mask beta=5000 (dog s0)", "fail"),
+    ("tweedie_tr_mask_b5000_eta0_rho0.2", "a_photo_of_a_dog_s0", "SUCCESS  trust region, mask beta=5000 (same noise)", "ok"),
+    ("tweedie_sym_b1000_eta0", "a_photo_of_a_horse_s3",
+     "CHEAP ROUTE  plain guidance, symmetry beta=1000 (horse s3): side view kept, background made uniform", "fail"),
 ]
 
 
@@ -104,23 +108,30 @@ def main():
               f"Spearman(step-0 push, final HPSv2) = {spearman([r['push0'] for r in rs], [r['hpsv2'] for r in rs]):.2f}")
 
     strips = []
-    for d, stem, lab in CASES:
+    for d, stem, lab, kind in CASES:
         path = os.path.join(a.out, d, stem + "_traj.png")
         if os.path.exists(path):
-            strips.append((Image.open(path).convert("RGB"), lab))
+            strips.append((Image.open(path).convert("RGB"), lab, kind))
     if strips:
-        W = max(s.width for s, _ in strips)
-        H = sum(s.height + 18 for s, _ in strips)
+        try:
+            from PIL import ImageFont
+            font = ImageFont.truetype("DejaVuSans.ttf", 18)
+        except OSError:
+            font = None
+        colour = {"ref": (0, 0, 0), "fail": (170, 20, 20), "ok": (20, 110, 40)}
+        lab_h = 30
+        W = max(s.width for s, _, _ in strips)
+        H = sum(s.height + lab_h for s, _, _ in strips)
         canvas = Image.new("RGB", (W, H), "white")
         draw = ImageDraw.Draw(canvas)
         y = 0
-        for im, lab in strips:
-            draw.text((4, y + 2), lab + "   (x0_hat at steps 0, 5, 10, ..., 45, 49)", fill="black")
-            y += 18
+        for im, lab, kind in strips:
+            draw.text((6, y + 5), lab, fill=colour[kind], font=font)
+            y += lab_h
             canvas.paste(im, (0, y))
             y += im.height
         canvas.save(os.path.join(a.fig, "error_cases_traj.png"))
-        print(f"== wrote {os.path.join(a.fig, 'error_cases_traj.png')}")
+        print(f"== wrote {os.path.join(a.fig, 'error_cases_traj.png')}  (x0_hat at steps 0, 5, ..., 45, 49)")
 
 
 if __name__ == "__main__":

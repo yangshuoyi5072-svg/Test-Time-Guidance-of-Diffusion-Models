@@ -4,6 +4,8 @@ Framework for the Davis assessment: steer SD 1.5 (DDIM, 50 steps, CFG 7.5) towar
 
 ## Documentation & Results
 
+- **Report (PDF)**: [REPORT.pdf](REPORT.pdf)
+- **Report (Markdown)**: [REPORT.md](REPORT.md)
 - **Figures & Visualizations**: [figures/](figures/)
 - **Raw Experiment Runs**: available on the [`results`](https://github.com/yangshuoyi5072-svg/Test-Time-Guidance-of-Diffusion-Models/tree/results) branch under `outputs/`.
 
