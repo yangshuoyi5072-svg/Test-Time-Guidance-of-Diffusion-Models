@@ -69,7 +69,7 @@ Jensen gap of DSG, Yang et al. 2024). `tweedie_tr` keeps the exact gradient but 
 step so that |Δx̄0| ≤ ρ·√d·r_t, with r_t the posterior std under a unit-variance prior
 (r_t = σ_t for SD's schedule): the clean guess may move at most a fraction ρ of the radius of the
 region the posterior considers plausible. `tweedie_ts` (β_t = β·ᾱ_t, TFG-style increasing schedule)
-is the heuristic ablation. Run everything with `nohup bash run_v4.sh > log_v4.txt 2>&1 &`.
+is the heuristic ablation. Run everything with `nohup bash run_experiments.sh > log_experiments.txt 2>&1 &`.
 
 ## Hybrid: LiDAR early, gradient late
 
