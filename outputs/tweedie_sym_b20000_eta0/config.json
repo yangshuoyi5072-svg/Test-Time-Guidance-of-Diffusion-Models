@@ -1,0 +1,26 @@
+{
+  "method": "tweedie",
+  "reward": "sym",
+  "beta": 20000.0,
+  "eta": 0.0,
+  "steps": 50,
+  "cfg": 7.5,
+  "prompts": "prompts.txt",
+  "seeds": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "lum_target": 0.8,
+  "guide_start": 0.0,
+  "guide_end": 1.0,
+  "lidar_n": 32,
+  "lidar_steps": 10,
+  "switch": 0.5,
+  "hybrid_grad": "tweedie_scaled",
+  "no_shadow": false,
+  "save_traj": true,
+  "out": "outputs",
+  "tag": ""
+}
