@@ -1,0 +1,9 @@
+torch
+diffusers
+transformers
+accelerate
+image-reward
+hpsv2
+torchmetrics[multimodal]
+pillow
+numpy
