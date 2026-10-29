@@ -13,6 +13,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy all guidance code into the workspace root
 COPY guidance/ /workspace/
+RUN chmod +x /workspace/run_all.sh
 
-# Default run command (overridden per-job via Northflank run command)
-CMD ["python", "run.py", "--method", "none", "--reward", "lum", "--save_traj"]
+# Default run command: executes all 4 experiments sequentially
+CMD ["bash", "run_all.sh"]

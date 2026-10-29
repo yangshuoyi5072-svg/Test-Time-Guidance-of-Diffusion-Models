@@ -1,9 +1,8 @@
-torch
-diffusers
-transformers
-accelerate
+diffusers>=0.28.0,<0.31.0
+transformers>=4.40.0,<4.45.0
+accelerate>=0.28.0,<0.34.0
 image-reward
 hpsv2
 torchmetrics[multimodal]
 pillow
-numpy
+numpy<2.0
